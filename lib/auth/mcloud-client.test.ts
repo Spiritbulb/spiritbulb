@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { requestCode, verifyCode, requestHandoff } from "@/lib/auth/mcloud-client";
+import { requestCode, verifyCode, requestHandoff, mcloudEnvFrom } from "@/lib/auth/mcloud-client";
 
 const realFetch = global.fetch;
 
@@ -145,5 +145,44 @@ describe("requestHandoff", () => {
     ) as unknown as typeof fetch;
     const res = await requestHandoff({ accessToken: "at", refreshToken: "rt" }, "/x");
     expect(res.ok).toBe(false);
+  });
+});
+
+describe("requestHandoff on staging", () => {
+  beforeEach(() => {
+    process.env.MCLOUD_STAGING_BASE = "https://staging.mcloud.co.ke/api/partner";
+  });
+  afterEach(() => {
+    delete process.env.MCLOUD_STAGING_BASE;
+  });
+
+  it("asks staging, not production, for the ticket", async () => {
+    const spy = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ url: "https://staging.mcloud.co.ke/auth/handoff?ticket=t" }), { status: 200 })
+    );
+    global.fetch = spy as unknown as typeof fetch;
+    const res = await requestHandoff({ accessToken: "at", refreshToken: "rt" }, "/org", "staging");
+    expect(res.ok).toBe(true);
+    expect(String(spy.mock.calls[0][0])).toBe("https://staging.mcloud.co.ke/api/partner/auth/handoff");
+  });
+
+  it("fails without calling anything when MCLOUD_STAGING_BASE is unset (never falls back to production)", async () => {
+    delete process.env.MCLOUD_STAGING_BASE;
+    const spy = vi.fn();
+    global.fetch = spy as unknown as typeof fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await requestHandoff({ accessToken: "at", refreshToken: "rt" }, "/org", "staging");
+    expect(res.ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("mcloudEnvFrom", () => {
+  it("is staging only for the exact value", () => {
+    expect(mcloudEnvFrom("staging")).toBe("staging");
+    for (const v of [null, "", "production", "Staging", "staging ", "https://evil.example"]) {
+      expect(mcloudEnvFrom(v)).toBe("production");
+    }
   });
 });

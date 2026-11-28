@@ -1,8 +1,21 @@
 import "server-only";
 
-function base(): string {
-  const b = process.env.MCLOUD_BASE;
-  if (!b) throw new Error("MCLOUD_BASE is not set");
+/**
+ * Which MCloud deployment a handoff goes to. Staging (staging.mcloud.co.ke) sends `env=staging`
+ * so the ticket is minted there and the person lands back on staging. Only that exact value
+ * selects staging; the address itself always comes from our env, never from the request.
+ */
+export type McloudEnv = "production" | "staging";
+
+export function mcloudEnvFrom(value: string | null | undefined): McloudEnv {
+  return value === "staging" ? "staging" : "production";
+}
+
+function base(env: McloudEnv = "production"): string {
+  // Staging never falls back to MCLOUD_BASE: a staging sign-in must not quietly land on production.
+  const name = env === "staging" ? "MCLOUD_STAGING_BASE" : "MCLOUD_BASE";
+  const b = process.env[name];
+  if (!b) throw new Error(`${name} is not set`);
   return b.replace(/\/$/, "");
 }
 
@@ -45,15 +58,16 @@ export async function requestCode(
 
 export async function requestHandoff(
   tokens: { accessToken: string; refreshToken: string },
-  redirectTo: string
+  redirectTo: string,
+  env: McloudEnv = "production",
 ): Promise<{ ok: boolean; url?: string; error?: string }> {
   // Logged fields are the target and the failure reason only: never the secret or tokens.
-  let target = "(MCLOUD_BASE unset)";
+  let target = `(${env === "staging" ? "MCLOUD_STAGING_BASE" : "MCLOUD_BASE"} unset)`;
   try {
     // MCloud partner handoff: 200 { url } with a single-use redeem URL on success,
     // 401/429/400 { error } otherwise. redirect: "error" — a 30x would drop the
     // x-partner-secret header (see requestCode).
-    target = `${base()}/auth/handoff`;
+    target = `${base(env)}/auth/handoff`;
     const res = await fetch(target, {
       method: "POST",
       headers: headers(),

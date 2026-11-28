@@ -9,7 +9,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function HandoffFailedPage() {
+export default async function HandoffFailedPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ env?: string }>;
+}) {
+  // A failed staging handoff retries against staging, not production.
+  const { env } = await searchParams;
+  const retry = env === "staging" ? "/go/mcloud?env=staging" : "/go/mcloud";
   return (
     <main className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
       <h1 className="text-2xl font-semibold">We couldn&apos;t open MCloud</h1>
@@ -18,7 +25,7 @@ export default function HandoffFailedPage() {
         Try again in a moment.
       </p>
       <div className="flex gap-3">
-        <Link href="/go/mcloud" className="rounded-md bg-black px-4 py-2 text-sm text-white">
+        <Link href={retry} className="rounded-md bg-black px-4 py-2 text-sm text-white">
           Try again
         </Link>
         <Link href="/home" className="rounded-md border px-4 py-2 text-sm">
