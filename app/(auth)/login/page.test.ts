@@ -46,9 +46,17 @@ describe("login page", () => {
     expect(getSession).toHaveBeenCalled();
   });
 
-  it("an invalid challenge is not app mode (signed-in visitor still redirected)", async () => {
+  it("app=reach with a bad challenge goes back to the app, never into a web sign-in", async () => {
     await expect(
-      LoginPage({ searchParams: Promise.resolve({ app: "reach", challenge: "bad" }) }),
-    ).rejects.toThrow("NEXT_REDIRECT");
+      LoginPage({ searchParams: Promise.resolve({ app: "reach", challenge: "bad", next: "/home" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT:reach://auth-callback?error=bad_request");
+    expect(getSession).not.toHaveBeenCalled();
+    expect(cookiesMock).not.toHaveBeenCalled();
+  });
+
+  it("app=reach with no challenge goes back to the app as well", async () => {
+    await expect(
+      LoginPage({ searchParams: Promise.resolve({ app: "reach" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT:reach://auth-callback?error=bad_request");
   });
 });

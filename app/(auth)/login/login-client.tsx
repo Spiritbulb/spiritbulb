@@ -191,6 +191,9 @@ export default function LoginClient({
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-2 text-center">
           <LotusMark />
+          {appMode ? (
+            <p className="text-sm font-medium text-muted-foreground">Signing in to the Reach app</p>
+          ) : null}
           <h1 className="text-2xl font-bold tracking-tight">Sign in to Spiritbulb</h1>
           <p className="text-sm text-muted-foreground">
             {step === "email"

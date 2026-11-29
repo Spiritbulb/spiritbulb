@@ -58,6 +58,10 @@ export async function GET(req: NextRequest) {
     clientId: process.env.WORKOS_CLIENT_ID!,
     redirectUri: `${req.nextUrl.origin}/api/auth/google/callback`,
     state,
+    // App mode always shows Google's account chooser. Another app that registers reach:// could
+    // open this URL with its own challenge; a visible choice stops a one-account phone from
+    // passing through silently.
+    ...(appMode ? { providerQueryParams: { prompt: "select_account" } } : {}),
   });
 
   return NextResponse.redirect(authorizationUrl);
