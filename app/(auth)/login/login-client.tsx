@@ -34,7 +34,11 @@ function GoogleIcon() {
   );
 }
 
-export default function LoginClient() {
+export default function LoginClient({
+  appMode = null,
+}: {
+  appMode?: { app: "reach"; challenge: string } | null;
+}) {
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const [step, setStep] = useState<"email" | "code">("email");
@@ -67,7 +71,9 @@ export default function LoginClient() {
     setError(null);
     // Server route builds the Google authorization URL (with PKCE + state)
     // and redirects. Never build the OAuth URL or hold the client secret here.
-    const url = `/api/auth/google/start?next=${encodeURIComponent(next)}`;
+    const url = appMode
+      ? `/api/auth/google/start?app=${appMode.app}&challenge=${encodeURIComponent(appMode.challenge)}`
+      : `/api/auth/google/start?next=${encodeURIComponent(next)}`;
     window.location.assign(url);
   }
 
@@ -146,12 +152,21 @@ export default function LoginClient() {
     const res = await fetch("/api/auth/verify-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, code }),
+      body: JSON.stringify(appMode ? { email, code, ...appMode } : { email, code }),
     }).catch(() => new Response(null, { status: 502 }));
     setBusy(false);
     if (!res.ok) {
       const d = await res.json().catch(() => null);
       setError(d?.error ?? "That code did not work. Please try again.");
+      return;
+    }
+    if (appMode) {
+      const d = await res.json().catch(() => null);
+      if (typeof d?.redirect === "string") {
+        window.location.assign(d.redirect);
+        return;
+      }
+      setError("Something went wrong. Please try again.");
       return;
     }
     window.location.assign(next);

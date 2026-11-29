@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { requestCode, verifyCode, requestHandoff, mcloudEnvFrom } from "@/lib/auth/mcloud-client";
+import { requestCode, verifyCode, requestHandoff, requestReachTicket, mcloudEnvFrom } from "@/lib/auth/mcloud-client";
 
 const realFetch = global.fetch;
 
@@ -184,5 +184,54 @@ describe("mcloudEnvFrom", () => {
     for (const v of [null, "", "production", "Staging", "staging ", "https://evil.example"]) {
       expect(mcloudEnvFrom(v)).toBe("production");
     }
+  });
+});
+
+describe("requestReachTicket", () => {
+  const tokens = { accessToken: "at", refreshToken: "rt" };
+  const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+  it("returns the ticket and sends client + challenge", async () => {
+    const spy = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ticket: "t1" }), { status: 200 })
+    );
+    global.fetch = spy as unknown as typeof fetch;
+    const res = await requestReachTicket(tokens, challenge);
+    expect(res).toEqual({ ok: true, ticket: "t1" });
+    expect(spy.mock.calls[0][0]).toBe("https://mcloud.co.ke/api/partner/auth/handoff");
+    const init = spy.mock.calls[0][1]!;
+    expect(JSON.parse(init.body as string)).toEqual({ ...tokens, client: "reach", codeChallenge: challenge });
+    expect((init.headers as Record<string, string>)["x-partner-secret"]).toBe("test-secret");
+    expect(init.redirect).toBe("error");
+  });
+
+  it("fails on a 400", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: "Invalid code challenge" }), { status: 400 })
+    ) as unknown as typeof fetch;
+    expect((await requestReachTicket(tokens, challenge)).ok).toBe(false);
+  });
+
+  it("fails on a 200 without a ticket", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ url: "https://x" }), { status: 200 })
+    ) as unknown as typeof fetch;
+    expect((await requestReachTicket(tokens, challenge)).ok).toBe(false);
+  });
+
+  it("never logs tokens or the challenge", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: "nope" }), { status: 400 })
+    ) as unknown as typeof fetch;
+    await requestReachTicket({ accessToken: "AT-secret-1", refreshToken: "RT-secret-2" }, challenge);
+    const logged = JSON.stringify(err.mock.calls);
+    expect(logged).not.toContain(challenge);
+    expect(logged).not.toContain("AT-secret-1");
+    expect(logged).not.toContain("RT-secret-2");
+    expect(logged).not.toContain("test-secret");
   });
 });

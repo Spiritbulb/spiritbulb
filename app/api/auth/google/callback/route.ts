@@ -9,6 +9,8 @@ import { cookies } from "next/headers";
 import { WorkOS } from "@workos-inc/node";
 import { writeSession } from "@/lib/auth/session";
 import { sealSession } from "@/lib/auth/session-crypto";
+import { requestReachTicket } from "@/lib/auth/mcloud-client";
+import { isValidChallenge, reachCallbackUrl } from "@/lib/auth/reach-handoff";
 
 const workos = new WorkOS(process.env.WORKOS_API_KEY!);
 
@@ -22,10 +24,21 @@ export async function GET(req: NextRequest) {
   const savedState = cookieStore.get("g_oauth_state")?.value;
   const next = cookieStore.get("g_oauth_next")?.value ?? "/";
 
+  const appCookie = cookieStore.get("g_oauth_app")?.value;
+  const appChallenge = appCookie?.startsWith("reach:") ? appCookie.slice("reach:".length) : null;
+  // A present but mangled cookie still means app mode: fail to the app, not into a web session.
+  const appMode = appCookie !== undefined;
+
   cookieStore.delete("g_oauth_state");
   cookieStore.delete("g_oauth_next");
+  cookieStore.delete("g_oauth_app");
+
+  // Reach app mode never touches sb_session: every failure goes back to the app as an error code.
+  const failTo = (reason: "google_failed") =>
+    NextResponse.redirect(reachCallbackUrl({ error: reason }), 302);
 
   if (errorParam || !code || !state || !savedState || state !== savedState) {
+    if (appMode) return failTo("google_failed");
     return NextResponse.redirect(
       new URL(`/login?error=google_oauth_failed`, url.origin)
     );
@@ -38,6 +51,7 @@ export async function GET(req: NextRequest) {
       code,
     });
   } catch {
+    if (appMode) return failTo("google_failed");
     return NextResponse.redirect(
       new URL(`/login?error=google_token_exchange_failed`, url.origin)
     );
@@ -45,8 +59,20 @@ export async function GET(req: NextRequest) {
 
   const { accessToken, refreshToken } = auth;
   if (!accessToken || !refreshToken) {
+    if (appMode) return failTo("google_failed");
     return NextResponse.redirect(
       new URL(`/login?error=google_oauth_failed`, url.origin)
+    );
+  }
+
+  if (appMode) {
+    if (!isValidChallenge(appChallenge)) {
+      return NextResponse.redirect(reachCallbackUrl({ error: "bad_request" }), 302);
+    }
+    const ticket = await requestReachTicket({ accessToken, refreshToken }, appChallenge);
+    return NextResponse.redirect(
+      reachCallbackUrl(ticket.ok ? { ticket: ticket.ticket } : { error: "handoff_failed" }),
+      302,
     );
   }
 

@@ -90,6 +90,39 @@ export async function requestHandoff(
   }
 }
 
+/**
+ * Reach app sign-in: ask MCloud for a PKCE-bound ticket (production only). The ticket is only
+ * redeemable with the verifier the app kept, so the reach:// link carrying it is safe to expose.
+ * Logs the status and reason only: never tokens, the ticket or the challenge.
+ */
+export async function requestReachTicket(
+  tokens: { accessToken: string; refreshToken: string },
+  codeChallenge: string,
+): Promise<{ ok: true; ticket: string } | { ok: false; error: string }> {
+  let target = "(MCLOUD_BASE unset)";
+  try {
+    target = `${base("production")}/auth/handoff`;
+    const res = await fetch(target, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ ...tokens, client: "reach", codeChallenge }),
+      redirect: "error",
+    });
+    const d = await res.json().catch(() => null);
+    if (!res.ok || typeof d?.ticket !== "string" || !d.ticket) {
+      console.error(
+        `[handoff] MCloud refused reach ticket: POST ${target} -> ${res.status}`,
+        { error: d?.error ?? null, hasTicket: Boolean(d?.ticket) },
+      );
+      return { ok: false, error: d?.error ?? "Could not start the handoff. Please try again." };
+    }
+    return { ok: true, ticket: d.ticket };
+  } catch (err) {
+    console.error(`[handoff] reach ticket request failed: POST ${target}`, err);
+    return { ok: false, error: "Network error. Please try again." };
+  }
+}
+
 export async function verifyCode(
   email: string,
   code: string
