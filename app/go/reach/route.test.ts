@@ -8,8 +8,23 @@ function req(url: string, cookie?: string) {
 }
 
 describe("/go/reach", () => {
-  it("rejects a missing challenge back to the app", async () => {
+  it("sends the bare link to the Reach web sign-in, with Reach's link preview", async () => {
     const res = await GET(req("https://spiritb.uk/go/reach"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("set-cookie")).toBeNull();
+    const html = await res.text();
+    expect(html).toContain('<meta http-equiv="refresh" content="0;url=https://app.mcloud.co.ke/login">');
+    expect(html).toContain('location.replace("https://app.mcloud.co.ke/login")');
+    expect(html).toContain('<meta property="og:title" content="Sign in to Reach">');
+    expect(html).toContain('<meta property="og:image" content="https://spiritb.uk/go/reach/og">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).not.toContain("reach://");
+  });
+
+  it("still sends an empty challenge back to the app", async () => {
+    const res = await GET(req("https://spiritb.uk/go/reach?challenge="));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("reach://auth-callback?error=bad_request");
   });
